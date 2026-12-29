@@ -1,0 +1,31 @@
+name: Backend report / 后端问题
+description: Report a reproducible problem in the command recorder or native backend
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please use a minimal, original test case. Omit private headers, game files, device identifiers and account data.
+        请用自写的最小示例，移除非公开头文件、游戏数据、设备标识和账号信息。
+  - type: input
+    id: version
+    attributes:
+      label: Revision or release / 提交或版本
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Affected path / 相关路径
+      options:
+        - Commands or null backend
+        - Native graphics
+        - Native compute
+        - Build or tests
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Environment, steps, expected and observed results / 环境、步骤、预期和实际结果
+    validations:
+      required: true

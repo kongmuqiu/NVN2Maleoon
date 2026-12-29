@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.cpp text
+*.h text
+*.hpp text
+*.inl text
+*.vert text
+*.frag text
+*.md text
+*.py text
+*.yml text
