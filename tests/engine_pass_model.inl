@@ -1,7 +1,7 @@
 // PC oracle for the application-owned two-pass Mln probe. It interprets
 // its exact synthetic shaders, vertex data, scissor, viewport and depth
 // comparison. The real adapter creates every graph and descriptor.
-// No command recorder, texture provider, window or GPU is linked here.
+// The real recorder and graph builder run against synthetic device functions.
 #include "engine_pass_probe.h"
 #include <map>
 struct MlnBindingLayout_T : Object { unsigned set{}; };

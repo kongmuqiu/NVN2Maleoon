@@ -16,14 +16,14 @@ NxMlnStatus nx_mln_stage_values(NxMlnRenderer*,const NxMlnSeedBatch*);
  * a native resource provider with verified ownership and generation. The
  * provider retains its references through the completion call to release.
  * Never infer GPU objects from application addresses or descriptor indices. */
-struct OotMlnPoolWrite;
+struct NxMlnPoolWrite;
 /* A compute-only writable lease owns a private one-level 2D image. The
  * queue exports its texels at the end of the same submission. pack must
  * prepare, but never publish, one logical write valid until release. */
 typedef struct NxMlnImageExport {
     struct MlnResource_T* image;
     uint32_t width,height,pixelBytes;
-    NxMlnStatus (*pack)(void*,const void*,size_t,struct OotMlnPoolWrite*);
+    NxMlnStatus (*pack)(void*,const void*,size_t,struct NxMlnPoolWrite*);
     uint32_t nativeFormat;
     /* Optional for a full transfer destination with a sampled view.
      * The provider owns this zero-initialized field until release. A nonzero

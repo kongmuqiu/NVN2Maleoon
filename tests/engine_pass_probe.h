@@ -1,5 +1,6 @@
 #pragma once
-#include <nvn2maleoon/commands.hpp>
+#include <nvn2maleoon/api.hpp>
+#include <optional>
 #include "nx_mln_adapter.h"
 #include "nx_mln_bindings.h"
 #include "nx_mln_raster.h"
@@ -9,6 +10,7 @@
 #include <cstring>
 
 namespace nvnm_engine_pass_probe {
+namespace api = nvn2maleoon::api;
 // Two graphics tickets share an RGBA8 and a D32 image. No CPU copy is
 // requested until both drawings are complete. The renderer owns every
 // resource except the device and queue in the caller's config.
@@ -26,6 +28,14 @@ struct Run {
     uint32_t step{},frames{},draws{},pixels{},depthPixels{},mismatches{},guardErrors{};
     uint32_t formats[2]{};
     bool ready{};
+    std::optional<nvn2maleoon::MaleoonBackend> backend;
+    api::Device device;
+    api::ProgramHost programs;
+    api::Program program;
+    api::ProgramBinding binding;
+    api::Recorder recorder;
+    api::Queue queue;
+    api::Sync fence;
     nvn2maleoon::CommandBuffer commands;
     Run()=default;
     Run(const Run&)=delete;
@@ -43,13 +53,30 @@ struct Run {
         step=2;
         const NxMlnSeedBatch bindings{slots,3,nullptr,0};
         const NxMlnProgramDesc shaders{bindings_vert,sizeof(bindings_vert),bindings_frag,sizeof(bindings_frag)};
-        if ((rc=nx_mln_stage_layout(renderer,&bindings))!=NX_MLN_OK ||
-            (rc=nx_mln_program(renderer,&shaders,&draw.program))!=NX_MLN_OK) return rc;
+        backend.emplace(renderer);
+        api::ProgramOperations operations;
+        api::ProgramBuilder programBuilder;
+        if ((rc=api::nvnDeviceInitialize(device,{},*backend))!=NX_MLN_OK ||
+            (rc=api::nativeProgramOperations(renderer,operations))!=NX_MLN_OK ||
+            (rc=api::openProgramHost(programs,device,operations))!=NX_MLN_OK ||
+            (rc=api::nvnProgramBuilderSetDefaults(programBuilder))!=NX_MLN_OK ||
+            (rc=api::nvnProgramBuilderSetDevice(programBuilder,device))!=NX_MLN_OK ||
+            (rc=api::nvnProgramBuilderSetShaders(programBuilder,shaders))!=NX_MLN_OK ||
+            (rc=nx_mln_stage_layout(renderer,&bindings))!=NX_MLN_OK ||
+            (rc=api::nvnProgramInitializeFromBuilder(program,programBuilder,programs))!=NX_MLN_OK ||
+            (rc=api::retainProgram(program,device,binding))!=NX_MLN_OK) return rc;
+        draw.program=binding.handle();
         step=3;
         constexpr NxMlnVertex vertices[]={{-1,-1,1,1,1,1},{3,-1,1,1,1,1},{-1,3,1,1,1,1}};
         draw.count=3;draw.instanceCount=1;
         if ((rc=nx_mln_buffer(renderer,NX_MLN_VERTEX,sizeof(vertices),&draw.vertexBuffer))!=NX_MLN_OK ||
             (rc=nx_mln_upload(renderer,draw.vertexBuffer,0,vertices,sizeof(vertices)))!=NX_MLN_OK) return rc;
+        api::QueueBuilder builder;
+        if ((rc=api::nvnQueueBuilderSetDefaults(builder))!=NX_MLN_OK ||
+            (rc=api::nvnQueueBuilderSetDevice(builder,device))!=NX_MLN_OK ||
+            (rc=api::nvnQueueInitialize(queue,builder))!=NX_MLN_OK ||
+            (rc=api::nvnSyncInitialize(fence,device))!=NX_MLN_OK ||
+            (rc=api::nvnCommandBufferInitialize(recorder,device))!=NX_MLN_OK) return rc;
         ready=true;
         return NX_MLN_OK;
     }
@@ -65,14 +92,12 @@ struct Run {
             v.texture=v.sampler=UINT32_MAX;
         }
         const NxMlnSeedBatch batch{slots,3,values,3};
-        NxMlnRasterState raster{};
-        raster.area.flags=NX_MLN_SCISSOR|NX_MLN_DEPTH_RANGE;
-        raster.area.scissor[0]=x;raster.area.scissor[2]=w;raster.area.scissor[3]=height;
-        raster.area.depth[0]=raster.area.depth[1]=z;
-        auto rc=commands.setRasterState(raster);
-        if (rc!=NX_MLN_OK) return rc;
-        rc=commands.drawArrays(0,draw.count,draw.instanceCount,0,batch);
-        if (rc!=NX_MLN_OK) return rc;
+        auto rc=api::nvnCommandBufferSetScissor(recorder,x,0,w,height);
+        if (rc!=NX_MLN_OK ||
+            (rc=api::nvnCommandBufferSetDepthRange(recorder,z,z))!=NX_MLN_OK ||
+            (rc=api::nvnCommandBufferBindUniformBuffers(recorder,batch))!=NX_MLN_OK ||
+            (rc=api::nvnCommandBufferDrawArrays(recorder,NX_MLN_TRIANGLES,0,draw.count))!=NX_MLN_OK)
+            return rc;
         ++draws;
         return NX_MLN_OK;
     }
@@ -86,10 +111,12 @@ struct Run {
         if (!frames) pass.flags=NX_MLN_TARGET_CLEAR|NX_MLN_TARGET_CLEAR_DEPTH;
         else pass.clear[0]=1; // A mistaken color clear would turn the blue band magenta.
         commands.reset();
-        auto rc=commands.beginRecording(pass);
-        if (rc!=NX_MLN_OK) return rc;
-        if ((rc=commands.bindProgram(draw.program))!=NX_MLN_OK ||
-            (rc=commands.bindVertexBuffer(draw.vertexBuffer))!=NX_MLN_OK) return rc;
+        auto rc=api::nvnCommandBufferBeginRecording(recorder);
+        if (rc!=NX_MLN_OK ||
+            (rc=api::nvnCommandBufferSetRenderTargets(recorder,pass))!=NX_MLN_OK ||
+            (rc=api::nvnCommandBufferBindProgram(recorder,draw.program))!=NX_MLN_OK ||
+            (rc=api::nvnCommandBufferBindVertexBuffer(recorder,draw.vertexBuffer))!=NX_MLN_OK)
+            return rc;
         if (!frames) rc=stripe(0,8,.25f,1,0);
         else {
             // Green must fail LESS at x=4..7 but pass at x=8..11.
@@ -98,12 +125,12 @@ struct Run {
         }
         if (rc!=NX_MLN_OK) return rc;
         step=6;
-        if ((rc=commands.endRecording())!=NX_MLN_OK) return rc;
-        nvn2maleoon::MaleoonBackend queue(renderer);
-        rc=commands.submit(queue,ticket);
+        if ((rc=api::nvnCommandBufferEndRecording(recorder,commands))!=NX_MLN_OK) return rc;
+        rc=api::nvnQueueSubmitCommands(queue,commands,ticket);
         commands.reset();
         if (rc!=NX_MLN_OK) return rc;
         if (!ticket || (frames && ticket<=tickets[0])) return NX_MLN_BAD_STATE;
+        if ((rc=api::nvnQueueFenceSync(queue,fence))!=NX_MLN_OK) return rc;
         tickets[frames]=ticket;
         step=7;
         for (auto serial:{color,depth}) {
@@ -176,7 +203,7 @@ struct Run {
             if (!tickets[frames] && (rc=record())!=NX_MLN_OK) return rc;
             if (ticket) {
                 step=8;
-                if ((rc=nvn2maleoon::MaleoonBackend(renderer).wait(ticket,timeoutNs))!=NX_MLN_OK) return rc;
+                if ((rc=api::nvnSyncWait(fence,timeoutNs))!=NX_MLN_OK) return rc;
                 ticket=0;
             }
             if ((rc=inspect())!=NX_MLN_OK) return rc;
@@ -190,7 +217,7 @@ struct Run {
     NxMlnStatus close() {
         if (!renderer) return NX_MLN_OK;
         if (ticket) {
-            auto rc=nx_mln_wait(renderer,ticket,5000000000ull);
+            auto rc=api::nvnQueueFinish(queue,5000000000ull);
             if (rc!=NX_MLN_OK && rc!=NX_MLN_DEVICE_LOST && rc!=NX_MLN_WRITEBACK_FAILED) return rc;
             ticket=0;
         }
@@ -198,7 +225,27 @@ struct Run {
             auto rc=nx_mln_target_transition_wait(renderer,5000000000ull);
             if (rc!=NX_MLN_OK && rc!=NX_MLN_DEVICE_LOST) return rc;
         }
-        return nx_mln_close(&renderer);
+        auto rc=releaseHost();
+        return rc==NX_MLN_OK ? nx_mln_close(&renderer) : rc;
+    }
+
+    NxMlnStatus releaseHost() {
+        NxMlnStatus rc=NX_MLN_OK;
+        if (recorder) {
+            bool open{};
+            if ((rc=api::nvnCommandBufferIsRecording(recorder,open))!=NX_MLN_OK) return rc;
+            if (open && (rc=api::cancelRecording(recorder))!=NX_MLN_OK) return rc;
+            if ((rc=api::nvnCommandBufferFinalize(recorder))!=NX_MLN_OK) return rc;
+        }
+        if (fence && (rc=api::nvnSyncFinalize(fence))!=NX_MLN_OK) return rc;
+        if (queue && (rc=api::nvnQueueFinalize(queue))!=NX_MLN_OK) return rc;
+        commands.reset();
+        binding={};
+        if (program && (rc=api::nvnProgramFinalize(program))!=NX_MLN_OK) return rc;
+        if (programs && (rc=api::closeProgramHost(programs))!=NX_MLN_OK) return rc;
+        if (device && (rc=api::nvnDeviceFinalize(device))!=NX_MLN_OK) return rc;
+        backend.reset();
+        return NX_MLN_OK;
     }
 };
 } // namespace nvnm_engine_pass_probe

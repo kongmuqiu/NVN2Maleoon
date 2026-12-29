@@ -1,5 +1,15 @@
 # Changelog / 更新记录
 
+## 0.2.0
+
+- Added 372 C++17 source functions and a typed lookup table generated from the public headers. The [739-name matrix](docs/interfaces.md) distinguishes previous observations and current availability.
+- Added checked memory ranges, CPU event words, texture views and transfers, sampler and descriptor snapshots, program lifetimes, graphics state, scoped recording, queue completion and host window callbacks.
+- Added read-only image, sampler and storage references. The host supplies a resource provider and the exact resource generation.
+- Rejected mismatched devices and guarded callback lifetimes. Added explicit dependencies for localized Windows compiler output with Ninja.
+- Exercised the source API on Windows, Linux and HarmonyOS ARM64, including the public graphics recording path on a native system device. [Validation details](docs/validation.md).
+
+新增 372 个具名 C++ 接口，附 739 项对照表和逐项调用记录。设备、内存、纹理、采样器、描述符、着色程序、绘制录制、队列及宿主窗口回调可单独测试。修复了跨设备误提交和缓存回调期间的对象释放问题。首版的低层命令入口仍可用，C++ 布局有变动，请重新编译使用本库的目标。
+
 ## 0.1.0
 
 First standalone source release of NVN2Maleoon.

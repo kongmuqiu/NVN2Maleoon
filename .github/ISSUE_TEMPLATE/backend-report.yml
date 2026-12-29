@@ -17,6 +17,7 @@ body:
     attributes:
       label: Affected path / 相关路径
       options:
+        - Source API or registry
         - Commands or null backend
         - Native graphics
         - Native compute

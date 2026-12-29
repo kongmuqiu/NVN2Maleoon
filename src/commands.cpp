@@ -1,4 +1,6 @@
 #include <nvn2maleoon/commands.hpp>
+#include "binding_validation.hpp"
+#include <nvn2maleoon/device.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -11,6 +13,7 @@ Status CommandBuffer::reject(Status status) {
     return status;
 }
 void CommandBuffer::reset() noexcept {
+    origin_.reset();
     state_ = State::Idle;
     current_ = {};
     raster_ = {};
@@ -99,19 +102,20 @@ Status CommandBuffer::append(bool indexed, uint32_t first, uint32_t count, int32
         for (size_t i = 0; i < batch.slotCount; ++i) {
             const auto& slot = batch.slots[i];
             const auto& value = batch.values[i];
-            if (slot.type != NX_SEED_UNIFORM || slot.count != 1 || slot.write ||
-                slot.set > 1 || !slot.stageMask || (slot.stageMask & ~3u)) return reject(NX_MLN_UNSUPPORTED);
-            if (!value.bytes || !value.byteCount || value.byteCount > 65536 ||
-                value.byteCount < slot.minBytes || value.type != slot.type || value.write ||
-                value.set != slot.set || value.binding != slot.binding || value.element ||
-                value.stageMask != slot.stageMask || value.globalKind)
-                return reject(NX_MLN_BAD_ARGUMENT);
+            const auto valid = detail::validateBinding(slot,value);
+            if (valid != NX_MLN_OK) return reject(valid);
             if (i && (slot.set < batch.slots[i-1].set ||
                 (slot.set == batch.slots[i-1].set && slot.binding <= batch.slots[i-1].binding)))
                 return reject(NX_MLN_BAD_ARGUMENT);
             packet.slots.push_back(slot);
-            const auto* p = static_cast<const uint8_t*>(value.bytes);
-            packet.bytes.emplace_back(p, p + value.byteCount);
+            if (slot.type == NX_SEED_UNIFORM) {
+                const auto* p = static_cast<const uint8_t*>(value.bytes);
+                packet.bytes.emplace_back(p,p+value.byteCount);
+                packet.metadata.emplace_back();
+            } else {
+                packet.bytes.emplace_back();
+                packet.metadata.push_back(value);
+            }
         }
         packets_.push_back(std::move(packet));
     } catch (const std::bad_alloc&) { return reject(NX_MLN_NO_MEMORY); }
@@ -127,6 +131,7 @@ Status CommandBuffer::endRecording() {
 Status CommandBuffer::submit(Backend& backend, uint64_t& ticket) const {
     ticket = 0;
     if (state_ != State::Ready) return NX_MLN_BAD_STATE;
+    if (origin_ && &origin_->backend != &backend) return NX_MLN_BAD_ARGUMENT;
     std::vector<NxMlnSeedValue> values;
     try {
         size_t maxCount = 0;
@@ -140,14 +145,16 @@ Status CommandBuffer::submit(Backend& backend, uint64_t& ticket) const {
         values.clear();
         for (size_t i = 0; i < packet.slots.size(); ++i) {
             const auto& slot = packet.slots[i];
-            NxMlnSeedValue v{};
-            v.set = slot.set;
-            v.binding = slot.binding;
-            v.type = slot.type;
-            v.stageMask = slot.stageMask;
-            v.bytes = packet.bytes[i].data();
-            v.byteCount = packet.bytes[i].size();
-            v.texture = v.sampler = UINT32_MAX;
+            auto v = packet.metadata[i];
+            if (slot.type == NX_SEED_UNIFORM) {
+                v.set = slot.set;
+                v.binding = slot.binding;
+                v.type = slot.type;
+                v.stageMask = slot.stageMask;
+                v.bytes = packet.bytes[i].data();
+                v.byteCount = packet.bytes[i].size();
+                v.texture = v.sampler = UINT32_MAX;
+            }
             values.push_back(v);
         }
         const NxMlnSeedBatch batch{packet.slots.data(),packet.slots.size(),values.data(),values.size()};

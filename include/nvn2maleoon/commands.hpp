@@ -1,14 +1,16 @@
 #pragma once
 // Typed command interface for hosts that have already decoded NVN calls.
-// Resources are owned by the submitting device. No guest addresses are kept.
+// Resources are owned by the submitting device. Ranges use provider keys.
 #include "nx_mln_adapter.h"
 #include "nx_mln_raster.h"
 #include "nx_mln_targets.h"
 #include "nx_mln_seed_bindings.h"
 #include <cstdint>
 #include <vector>
+#include <memory>
 
 namespace nvn2maleoon {
+namespace api { struct DeviceContext; struct Recording; }
 using Status = NxMlnStatus;
 using Handle = NxMlnId;
 
@@ -41,6 +43,12 @@ public:
     Status endRecording();
     void reset() noexcept;
     Status submit(Backend& backend, uint64_t& ticket) const;
+    // Lists recorded through the source API keep their originating device.
+    // A low-level list can be used with any compatible resource owner.
+    bool accepts(const std::shared_ptr<const api::DeviceContext>& device) const noexcept {
+        return !origin_ || origin_ == device;
+    }
+    const NxMlnTargetPass& targetPass() const noexcept { return target_; }
     size_t drawCount() const noexcept { return packets_.size(); }
 
 private:
@@ -50,11 +58,14 @@ private:
         NxMlnRasterState raster{};
         bool barrierBefore = false;
         std::vector<NxMlnSeedSlot> slots;
+        std::vector<NxMlnSeedValue> metadata;
         std::vector<std::vector<uint8_t>> bytes;
     };
     Status reject(Status);
     Status append(bool indexed, uint32_t first, uint32_t count, int32_t base,
                   uint32_t instances, uint32_t firstInstance, const NxMlnSeedBatch& uniforms);
+    friend struct api::Recording;
+    std::shared_ptr<const api::DeviceContext> origin_;
     State state_ = State::Idle;
     NxMlnTargetPass target_{};
     NxMlnDraw current_{};

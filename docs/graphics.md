@@ -56,7 +56,7 @@ The [full two-pass example](../tests/engine_pass_probe.h) registers shaders and 
 
 - Use one named color target per recording, with optional D32 depth. A LOAD needs a completed image or a host-provided initial image.
 - The command facade takes one interleaved vertex stream and optional indices. Offsets are in bytes. The first vertex or index is in elements.
-- The facade snapshots single uniform bindings supplied in ascending set and binding order. Register their layout before creating the program. Buffer handles remain borrowed. The low-level provider interface for other resource types is in [nx_mln_bindings.h](../native/nx_mln_bindings.h).
+- The low-level recorder accepts scalar uniform bindings and read-only provider references in ascending set and binding order. Register the layout before creating the program. Buffer handles remain borrowed. The low-level provider interface for other resource types is in [nx_mln_bindings.h](../native/nx_mln_bindings.h).
 - Keep the command buffer immutable during submission. Reset it before starting a new recording. A failed draw invalidates the recording.
 - The null backend checks commands and counts submissions. It produces no pixels. Neither host test suite measures a physical GPU.
 

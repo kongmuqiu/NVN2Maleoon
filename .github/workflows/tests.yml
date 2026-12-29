@@ -21,3 +21,9 @@ jobs:
       - run: cmake -S . -B build -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - name: Verify reported calls against the public registry
+        shell: bash
+        run: |
+          testdir=build
+          if [ -d build/Release ]; then testdir=build/Release; fi
+          python -I -B tools/check_interfaces.py --bin "$testdir"

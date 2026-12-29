@@ -13,24 +13,28 @@ Use one owner thread. Serialize access to the borrowed queue with its other user
 
 using namespace nvn2maleoon;
 
-// The host provides the three native handles, code and both buffers.
-// Keep session and ticket in the persistent owner while a ticket is live.
-Compute* session = nullptr;
-std::uint64_t ticket = 0;
-ComputeConfig config{device, queue, getDeviceProcAddr};
-StorageBinding storage[] = {
-    {2, source, sourceCapacity, 0, 1024},
-    {7, target, targetCapacity, 0, 1024},
-};
-auto result = openCompute(session, config, words, wordCount, storage, 2);
-if (result == ComputeStatus::ok) {
-    result = dispatchCompute(session, {256, 1, 1}, ticket);
-}
-if (pendingCompute(session)) {
-    result = waitCompute(session, ticket, 1'000'000);
-}
-if (!pendingCompute(session)) {
-    closeCompute(session);
+// Keep session and ticket in the persistent owner. The host supplies
+// validated code, two buffers and the native device configuration.
+ComputeStatus submitExample(Compute*& session, std::uint64_t& ticket,
+                            const ComputeConfig& config,
+                            const std::uint32_t* words, std::size_t wordCount,
+                            MlnResource source, std::uint64_t sourceCapacity,
+                            MlnResource target, std::uint64_t targetCapacity) {
+    if (session) return ComputeStatus::busy;
+    StorageBinding storage[] = {
+        {2, source, sourceCapacity, 0, 1024},
+        {7, target, targetCapacity, 0, 1024},
+    };
+    auto result = openCompute(session, config, words, wordCount, storage, 2);
+    if (result != ComputeStatus::ok) return result;
+    result = dispatchCompute(session, {256,1,1}, ticket);
+    if (result == ComputeStatus::ok)
+        result = waitCompute(session, ticket, 1'000'000);
+    if (!pendingCompute(session)) {
+        auto closed = closeCompute(session);
+        if (result == ComputeStatus::ok) return closed;
+    }
+    return result;
 }
 ```
 
@@ -59,4 +63,4 @@ A device loss reported by the driver is terminal. The component releases the in-
 
 ## Test
 
-`tests/compute.cpp` provides a synthetic function table and constructs an independent integer example directly from SPIR-V instructions. It checks object dependencies, delayed completion, repeated waits, reuse, resource destruction, missing procedures, creation failures and device loss. It models one arithmetic operation on host arrays. Hardware execution and output still need validation on a supported device.
+`tests/compute.cpp` provides a synthetic function table and constructs an independent integer example directly from SPIR-V instructions. It checks object dependencies, delayed completion, repeated waits, reuse, resource destruction, missing procedures, creation failures and device loss. It models one arithmetic operation on host arrays. The same synthetic shader was also exercised on a system Maleoon device. See [the output checks](validation.md).
