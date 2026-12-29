@@ -29,8 +29,13 @@ public program, command, queue and fence APIs. It draws into one color
 and one depth attachment, reuses them in a second pass and checks old
 versions are rejected. The [compute test](../tests/compute.cpp) contains
 the self-authored test module. The device host used that module with
-system buffers. A separate window check verified the host's presentation
-path. Native display integration remains host-owned.
+system buffers. The test host also reported a successful window submission after checking
+8,192 pixels in its own two-frame sample. Screen inspection found that a
+one-shot window could still go blank after the host closed the presentation
+session. A successful submission alone cannot verify visible output.
+The test host now retains the surface through three native display callbacks.
+Screen checks after relaunch confirmed that the sample stayed visible.
+Native display integration remains host-owned.
 
 ## Reproducing host checks
 
@@ -54,13 +59,16 @@ outstanding ticket across timeouts. Check the counters above and call
 `close` before releasing the device. See [compute](compute.md) for the
 separate dispatch contract. Keep any dynamically loaded module alive
 until all workers that used its runtime and their thread-exit handlers
-have finished. The hardware test host and binaries are outside this
+have finished. Closing a test module on a pooled worker while the worker
+still has registered destructors caused a delayed failure during testing.
+The validation host now retains one reference for its process lifetime.
+The hardware test host and binaries are outside this
 source distribution.
 
 ## 中文说明
 
 372 项指本库提供的 C++ 源级函数。Windows 和 Linux 上做了逐项行为测试，并独立核对了函数进入次数和返回值。手机上也运行了同一组源级测试，包含在 CPU 上完成的参数检查、对象管理、状态转换和回调测试。
 
-真机图形和计算另行验收。系统原生 Mln 路径完成了两轮绘制提交和两次计算派发，全部颜色、深度、数值和保护区检查通过。测试壳另做了两帧窗口检查，共校验 8,192 个像素。该项只说明测试壳能呈现合成结果。
+真机图形和计算另行验收。系统原生 Mln 路径完成了两轮绘制提交和两次计算派发，全部颜色、深度、数值和保护区检查通过。测试壳另做了两帧窗口检查，共校验 8,192 个像素，窗口提交返回成功。但一轮提交后立即关闭呈现会话时，曾在屏幕上看到黑底。测试壳改为在三次原生显示回调后再释放窗口，重新启动后已核对屏幕上的合成图案。窗口是否实际显示需由宿主单独核实，不能只看提交返回值。
 
 这组结果不能证明 372 个入口都有对应的硬件命令、任意应用可以直接加载、完整二进制接口兼容，或某款游戏达到特定帧率。对照时请以[接口表的各列定义](interfaces.md)为准。
