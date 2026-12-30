@@ -92,14 +92,14 @@ NxMlnStatus nx_mln_format_features(NxMlnRenderer* r,MlnFormat format,MlnFormatFe
     return rc;
 }
 static NxMlnStatus createNativeImage(NxMlnRenderer& r,const NxResidentSource& src,
-                                     std::unique_ptr<NxResident>& dest) {
+                                     std::unique_ptr<NxResident>& dest,uint64_t maxBytes=UINT64_MAX) {
     const auto& api=r.api;
     const auto dev=r.cfg.device;
     dest.reset(new(std::nothrow) NxResident(&r));
     if (!dest) return NX_MLN_NO_MEMORY;
     auto& image=dest->image;
     image.resource=api.CreateImageResource(dev,&src.image);
-    auto rc=image.bind(r,0);
+    auto rc=image.bind(r,0,maxBytes);
     if (rc!=NX_MLN_OK) return rc;
     MlnImageViewDescriptor vi=src.view;
     vi.imageResource=image.resource;
@@ -191,7 +191,7 @@ NxMlnStatus nx_mln_create_sampleable_blit(NxMlnRenderer* r,const NxResidentSourc
     request.image.usage=usage;
     request.image.formatList=&list;
     std::unique_ptr<NxResident> item;
-    rc=guardBindings([&]{return createNativeImage(*r,request,item);});
+    rc=guardBindings([&]{return createNativeImage(*r,request,item,limits.maxResourceSize);});
     if (rc!=NX_MLN_OK) return rc;
     auto read=v;
     read.imageResource=item->image.resource;

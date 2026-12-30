@@ -88,7 +88,7 @@ struct Storage {
     MlnDeviceMemory memory{};
     MlnMappedMemoryRangeDescriptor mapped{};
     void* address{};
-    NxMlnStatus bind(NxMlnRenderer&,size_t hostBytes);
+    NxMlnStatus bind(NxMlnRenderer&,size_t hostBytes,uint64_t maxBytes=UINT64_MAX);
     void clear(NxMlnRenderer&);
 };
 #include "nx_mln_binding_state.h"
@@ -295,7 +295,7 @@ static bool validLayout(const NxMlnLayout& input) {
     }
     return true;
 }
-NxMlnStatus Storage::bind(NxMlnRenderer& r,size_t hostBytes) {
+NxMlnStatus Storage::bind(NxMlnRenderer& r,size_t hostBytes,uint64_t maxBytes) {
     if (!resource) return NX_MLN_DRIVER_ERROR;
     const auto& api=r.api;
     const auto device=r.cfg.device;
@@ -304,6 +304,8 @@ NxMlnStatus Storage::bind(NxMlnRenderer& r,size_t hostBytes) {
     MlnMemoryRequirements req{};
     api.GetResourceMemoryRequirements(device,&query,&req);
     if (!req.size || req.size<hostBytes) return NX_MLN_DRIVER_ERROR;
+    // The allocation can include padding beyond the logical pixel size.
+    if (req.size>maxBytes) return NX_MLN_UNSUPPORTED;
     const uint32_t needed=hostBytes?uint32_t(MLN_MEMORY_PROPERTY_HOST_VISIBLE_BIT|MLN_MEMORY_PROPERTY_HOST_COHERENT_BIT):
                                       uint32_t(MLN_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     bool compatible=false;

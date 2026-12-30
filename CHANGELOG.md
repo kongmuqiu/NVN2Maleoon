@@ -1,5 +1,12 @@
 # Changelog / 更新记录
 
+## 0.2.1
+
+- The native backend now checks the driver's padded allocation size against the image format limit before allocating memory for a sampleable blit target.
+- Added [boundary and cleanup tests](docs/validation.md) for the UNORM and sRGB views. The 372 source interfaces are unchanged.
+
+原生后端为可采样的图像拷贝目标申请内存前，会复核驱动返回的实际字节数。即使像素数据符合上限，对齐后超限也会返回不支持。新增临界值和第二个视图创建失败时的资源回收测试。372 个源级接口保持不变。
+
 ## 0.2.0
 
 - Added 372 C++17 source functions and a typed lookup table generated from the public headers. The [739-name matrix](docs/interfaces.md) distinguishes previous observations and current availability.

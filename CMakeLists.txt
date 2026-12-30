@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(NVN2Maleoon VERSION 0.2.0 LANGUAGES CXX)
+project(NVN2Maleoon VERSION 0.2.1 LANGUAGES CXX)
 
 option(NVN2MALEOON_NATIVE "Build the native Maleoon renderer" OFF)
 set(MALEOON_INCLUDE_DIR "" CACHE PATH "External include directory containing maleoon/maleoon.h")

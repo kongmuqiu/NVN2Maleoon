@@ -10,7 +10,7 @@
 
 这是面向移植开发者的独立源码库。图形路径由本项目直接建立 Mln 程序、对象组和调度图，通过系统队列提交，按时间线确认完成。原生路径不依赖 Vulkan、MaleoonVK 或 GLES。
 
-**0.2.0 提供 372 个可按名称查询的 C++ 源级接口。** 详见[分模块统计](docs/interfaces.md)和[逐项测试记录](docs/host-calls-v0.2.0.csv)。参考名单共 739 项，其中 367 项在独立库中尚未实现，查询这些名字会明确返回不支持。
+**0.2.1 提供 372 个可按名称查询的 C++ 源级接口。** 详见[分模块统计](docs/interfaces.md)和[逐项测试记录](docs/host-calls-v0.2.0.csv)。参考名单共 739 项，其中 367 项在独立库中尚未实现，查询这些名字会明确返回不支持。
 
 ```text
 宿主解码 NVN 操作
@@ -41,7 +41,7 @@ device functions to build and submit graphics and compute work. The
 project includes an independent command recorder, resource models, a
 host validation backend and source-level queue and presentation APIs.
 
-Version 0.2.0 exposes **372 typed C++ functions** from a reference set of
+Version 0.2.1 exposes **372 typed C++ functions** from a reference set of
 739 names. Use the [interface matrix](docs/interfaces.md) to distinguish
 the public implementation from historical integration data. Entries
 marked `absent` are excluded from lookup. The host supplies the original

@@ -3,6 +3,7 @@
 // comparison. The real adapter creates every graph and descriptor.
 // The real recorder and graph builder run against synthetic device functions.
 #include "engine_pass_probe.h"
+#include "nx_mln_resources.h"
 #include <map>
 struct MlnBindingLayout_T : Object { unsigned set{}; };
 struct MlnBindingSet_T : Object {
@@ -345,6 +346,103 @@ NxMlnProc resolve(MlnDevice d,const char* name) {
 #undef ENGINE_HOOK
     return lookup(d,name);
 }
+// The format limit applies to the allocation requested by this backend.
+// The synthetic device rounds a 9 x 7 RGBA8 image from 252 to 256 bytes.
+namespace blit_limit {
+struct Bill {
+    uint64_t limit{};
+    unsigned images{},allocations{},views{};
+    bool failSecondView{};
+} bill;
+MlnStatus features(MlnDevice,MlnFormat f,MlnGpuFormatProperties* props) {
+    CHECK(f==MLN_FORMAT_R8G8B8A8_UNORM || f==MLN_FORMAT_R8G8B8A8_SRGB);
+    *props={};
+    props->optimalTilingFeatures=MLN_FORMAT_FEATURE_TRANSFER_SRC_BIT|MLN_FORMAT_FEATURE_TRANSFER_DST_BIT|
+        MLN_FORMAT_FEATURE_BLIT_DST_BIT|MLN_FORMAT_FEATURE_SAMPLED_IMAGE_BIT|
+        MLN_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    return MLN_STATUS_SUCCESS;
+}
+MlnStatus limits(MlnDevice,MlnFormat f,MlnImageType type,MlnImageTiling tiling,
+                 MlnImageUsageFlags usage,MlnImageDescriptorFlags flags,MlnGpuImageFormatProperties* p) {
+    CHECK(f==MLN_FORMAT_R8G8B8A8_UNORM && type==MLN_IMAGE_TYPE_2D && tiling==MLN_IMAGE_TILING_OPTIMAL);
+    CHECK(flags==MLN_IMAGE_DESCRIPTOR_MUTABLE_FORMAT_BIT && (usage&MLN_IMAGE_USAGE_SAMPLED_BIT));
+    *p={};
+    p->maxWidth=p->maxHeight=64;
+    p->maxDepth=p->maxArrayLayers=1;
+    p->sampleCounts=MLN_SAMPLE_COUNT_1_BIT;
+    p->maxResourceSize=bill.limit;
+    return MLN_STATUS_SUCCESS;
+}
+MlnResource create(MlnDevice,const MlnImageDescriptor* d) {
+    CHECK(d->formatList && d->flags==MLN_IMAGE_DESCRIPTOR_MUTABLE_FORMAT_BIT);
+    ++bill.images;
+    auto r=make<MlnResource>();
+    CHECK(r);
+    r->w=d->size.width;r->h=d->size.height;r->bytes=4*r->w*r->h;
+    return r;
+}
+MlnDeviceMemory allocate(MlnDevice d,const MlnMemoryAllocateDescriptor* a) {
+    ++bill.allocations;
+    CHECK(a->allocationSize==256);
+    return AllocateMemory(d,a);
+}
+MlnResourceView createView(MlnDevice,const MlnImageViewDescriptor* d) {
+    CHECK(d->imageResource && d->imageResource->memory);
+    CHECK(d->format==(bill.views?MLN_FORMAT_R8G8B8A8_SRGB:MLN_FORMAT_R8G8B8A8_UNORM));
+    if (++bill.views==2 && bill.failSecondView) return nullptr;
+    auto v=make<MlnResourceView>();
+    CHECK(v);
+    v->image=d->imageResource;++v->image->refs;
+    return v;
+}
+NxMlnProc resolver(MlnDevice d,const char* name) {
+#define BLIT_HOOK(n,f) if (!std::strcmp(name,"Mln" #n)) { PFN_Mln##n proc=f;return reinterpret_cast<NxMlnProc>(proc); }
+    BLIT_HOOK(GetGpuFormatProperties,features)
+    BLIT_HOOK(GetGpuImageFormatProperties,limits)
+    BLIT_HOOK(CreateImageResource,create)
+    BLIT_HOOK(DestroyResource,DestroyResource)
+    BLIT_HOOK(AllocateMemory,allocate)
+    BLIT_HOOK(CreateImageResourceView,createView)
+#undef BLIT_HOOK
+    return resolve(d,name);
+}
+void run() {
+    g={};m={};
+    const NxMlnConfig cfg{&dev,&queue,resolver,64,64};
+    NxMlnRenderer* owner{};
+    CHECK(nx_mln_open(&cfg,&owner)==NX_MLN_OK);
+    const unsigned original=g.live;
+    NxResidentSource src{};
+    auto& d=src.image;
+    d.imageType=MLN_IMAGE_TYPE_2D;d.format=MLN_FORMAT_R8G8B8A8_UNORM;
+    d.size={9,7,1};d.arrayLayers=d.mipLevels=1;d.samples=MLN_SAMPLE_COUNT_1_BIT;
+    d.tiling=MLN_IMAGE_TILING_OPTIMAL;d.initialLayout=MLN_IMAGE_LAYOUT_UNDEFINED;
+    d.usage=MLN_IMAGE_USAGE_TRANSFER_SRC_BIT|MLN_IMAGE_USAGE_TRANSFER_DST_BIT|MLN_IMAGE_USAGE_SAMPLED_BIT;
+    src.writable=true;src.view.format=d.format;src.view.viewType=MLN_IMAGE_VIEW_TYPE_2D;
+    src.view.subresourceRange={MLN_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+    for (unsigned cap:{251u,252u,255u,256u,257u}) {
+        bill={cap};
+        NxResident* out=nullptr;
+        auto status=nx_mln_create_sampleable_blit(owner,src,MLN_FORMAT_R8G8B8A8_SRGB,&out);
+        CHECK(bill.images==unsigned(cap>=252));
+        CHECK(bill.allocations==unsigned(cap>=256));
+        if (cap<256) {
+            CHECK(status==NX_MLN_UNSUPPORTED && !out && !bill.views);
+        } else {
+            CHECK(status==NX_MLN_OK && out && bill.views==2);
+            CHECK(nx_mln_sampled_blit_view(out)!=nx_mln_resident_view(out));
+            nx_mln_destroy_resident(out);
+        }
+        CHECK(g.live==original && !g.submits);
+    }
+    bill={256,0,0,0,true};
+    NxResident* out=nullptr;
+    CHECK(nx_mln_create_sampleable_blit(owner,src,MLN_FORMAT_R8G8B8A8_SRGB,&out)==NX_MLN_DRIVER_ERROR);
+    CHECK(!out && g.live==original && bill.views==2 && bill.allocations==1);
+    CHECK(nx_mln_close(&owner)==NX_MLN_OK && !owner && !g.live);
+    std::puts("PASS padded blit allocation boundary and cleanup on view failure");
+}
+} // namespace blit_limit
 void exercise(unsigned block,Fault fault) {
     g={};m={};m.fault=fault;m.block=block;
     const NxMlnConfig cfg{&dev,&queue,resolve,64,64};
@@ -407,6 +505,7 @@ void allocationFailures(unsigned count) {
 } // namespace
 int main() {
     using namespace direct_model;
+    blit_limit::run();
     for (unsigned stop=0;stop<=4;++stop) exercise(stop,Fault::None);
     std::puts("PASS both graphics tickets and both readbacks resist repeated timeouts and early wake");
     for (auto fault:{Fault::ForgetColor,Fault::ForgetDepth,Fault::CorruptRead}) exercise(0,fault);

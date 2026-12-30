@@ -1,5 +1,26 @@
 # What has been verified / 验证范围
 
+## 0.2.1 allocation checks / 分配上限检查
+
+The [graphics test](../tests/engine_pass_model.inl) uses a synthetic device
+that requires 256 bytes for a 9 × 7 RGBA8 image with 252 bytes of pixels.
+
+| Device limit in bytes | Expected result |
+| --- | --- |
+| 251 | Reject before creating an image. |
+| 252 or 255 | Release the temporary image before allocating memory. |
+| 256 or 257 | Allocate once and return distinct UNORM and sRGB views. |
+
+The test also forces the second view to fail. The caller receives no image
+and the number of live objects returns to its initial value in every case.
+Linux passed all 14 tests with GCC and with Clang under ASan and UBSan.
+Windows passed the 12 portable tests. The native library cross-compiled
+for HarmonyOS ARM64. This patch has no new on-device results.
+
+本次用主机模拟驱动复现了 252 字节像素对齐后需要 256 字节的情形，覆盖五个上限值及第二个视图创建失败时的清理。鸿蒙 ARM64 通过交叉编译。以下真机记录来自 0.2.0。
+
+## 0.2.0 interface and device checks / 接口与真机验证
+
 The source for the 0.2.0 interface tests is included in this repository.
 The standalone library was built separately and exercised by a private
 HarmonyOS test host. The host supplied the native device, queue, system
@@ -65,7 +86,7 @@ The validation host now retains one reference for its process lifetime.
 The hardware test host and binaries are outside this
 source distribution.
 
-## 中文说明
+## 0.2.0 中文说明
 
 372 项指本库提供的 C++ 源级函数。Windows 和 Linux 上做了逐项行为测试，并独立核对了函数进入次数和返回值。手机上也运行了同一组源级测试，包含在 CPU 上完成的参数检查、对象管理、状态转换和回调测试。
 
